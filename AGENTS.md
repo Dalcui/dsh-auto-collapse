@@ -11,12 +11,12 @@
    写清：日期 / 版本 / 主题 / 根因 / 修法 / 验收证据（测试名 + 变异实测 + 真机取证）。
    版本号语义：破坏性契约变更 → minor；行为修复 / 新兼容 → patch；仅文档 → 也要 bump patch。
 2. **基线先行**：动手前 `node test/run-all.mjs` 必须全绿；提交前依次跑
-   `node build.mjs`（含 4 项守卫）→ `npx tsc --noEmit` → `node test/run-all.mjs`（当前 39 个测试文件）→ `git diff` 自查。
+   `node build.mjs`（含 4 项守卫）→ `npx tsc --noEmit` → `node test/run-all.mjs`（当前 6 个测试文件）→ `git diff` 自查。
 3. **测试必须有鉴别力**：新行为要配「改回旧实现 ⇒ 断言失败」的变异实测（在 docs/changelog.md 或
    commit 里写明变异体与被杀断言）。一次性写入的夹具天然没鉴别力——涉及插话 / 原生行展开态的用例必须走
    **真实用户时序**（先阶段 1、tick、再阶段 2）。构造与模板见 [docs/verification.md](docs/verification.md)。
 4. **绝不改 DSH 宿主源码**（`~/.dsh/profiles/*/node_modules/@deepseek-ai/*` 与全局 npm 安装目录只读参考）。
-   插件只读宿主 DOM 契约，并保持向后兼容（0.1.1-rc.x ~ 0.2.2-rc.1，宿主升级前先查 docs/adaptation-history.md）；契约细节见 [docs/host-contract.md](docs/host-contract.md)。
+   插件只读宿主 DOM 契约，当前仅支持 DSH 0.4+（旧版适配代码已随 0.4.0 移除）；契约细节见 [docs/host-contract.md](docs/host-contract.md)。
 5. **部署不重启 dsh-web**（重启会中断正在跑的会话）：`node build.mjs` → 手动把 `lib/client.js` /
    `lib/index.js` / `package.json` 拷到 `%USERPROFILE%\.dsh\profiles\web\node_modules\dsh-auto-collapse\`（先备份）→
    `node deploy.mjs --verify`（只读校验服务端合并 bundle 是否已含新字节）→ 浏览器刷新。
@@ -27,18 +27,18 @@
 
 ## 1. 项目速览
 
-- 这是什么：DSH Web 客户端插件，把工具卡 / Think 块折叠成一行，只留模型说的话；附带轮次指标行
-  （时长 / 次模型 / token / tok-per-s、上下文增量）。对外介绍见 [README.md](README.md)。
+- 这是什么：DSH 0.4+ 的轻量增强插件（0.4.0 起）：在原生折叠体系之上保留原生行指标注入、
+  运行中实时摘要行、组标题工具数徽标、默认展开最后一组与快捷键；对外介绍见 [README.md](README.md)。
 - 构建：`src/*.ts` → `lib/client.js`（esbuild 打包 IIFE）+ `lib/index.js`（host 半）。
   `lib/index.js` 必须是纯 JS（`build.mjs` 有 `node --check` 守卫）。
-- 目录：`src/fold.ts` 折叠核心（最大）、`src/turn-metrics.ts` 指标注入器、`src/settings.ts` 设置卡、
-  `src/index.ts` host 半、`test/` 桩 DOM 全量回归；`docs/` 按主题拆分细节，本文件只是薄入口。
+- 目录：`src/fold.ts` DOM 轻量层，`src/turn-metrics.ts` 指标注入器，`src/settings.ts` 设置卡，
+  `src/index.ts` host 半，`test/` 桩 DOM 回归（6 个测试文件）；`docs/` 按主题拆分细节，本文件只是薄入口。
 
 ## 2. 什么时候该读什么（渐进披露索引）
 
 | 任务场景 | 先读 |
 |---|---|
-| 改折叠 / 展开驱动、任何碰宿主 DOM 的判定 | [docs/host-contract.md](docs/host-contract.md)（契约表 + 已知坑 + 0.2.2 追加） |
+| 改折叠 / 展开驱动、任何碰宿主 DOM 的判定 | [docs/host-contract.md](docs/host-contract.md)（0.4 契约表 + 写入边界） |
 | 写 / 改测试、变异实测、真机取证、插话工况构造 | [docs/verification.md](docs/verification.md) |
 | 裁决「特性 or bug」边界行为 | [behavior-spec.md](behavior-spec.md)（◆ 条款 / § 实现 / 验收权威） |
 | 按符号定位模块、数据流、条款↔实现↔测试映射 | [docs/architecture.md](docs/architecture.md) |
@@ -47,11 +47,12 @@
 | 移动端性能 / 功耗回归（测量口径 + 前后数据） | [docs/perf-0.3.10.md](docs/perf-0.3.10.md) |
 | 每版改动记录（根因 / 修法 / 验收） | [docs/changelog.md](docs/changelog.md) |
 | 本机部署 / 发布 / 热生效热更新操作细节 | [docs/how-to.md](docs/how-to.md) |
-| 0.1.7 深档（DOM 快照 / 决策记录） | DOM_SNAPSHOT_0.1.7.md · DSH_0.1.7_ADAPTATION.md · ADAPTATION_PLAN_0.1.7.md |
+| 0.4 前的历史存档（0.4 已不再支持旧版） | DOM_SNAPSHOT_0.1.7.md · DSH_0.1.7_ADAPTATION.md · ADAPTATION_PLAN_0.1.7.md |
 | 设置保存链路 / 历史根因长档 | SAVE_ISSUE_ROOTCAUSE.md · ISSUE_ROOTCAUSE_2026_09_30.md · REVIEW_FINDINGS.md · REMAINING_ISSUES*.md |
 
 ## 3. 版本速查（一行版，详情见 docs/changelog.md）
 
+- **0.4.0** 适配 DSH 0.4：删除旧折叠引擎/状态词/旧兼容/roster 看门狗，只保留指标注入、实时摘要、组徽标、默认展开最后一组、快捷键与 plugins.bundle.config 设置卡（仅 0.4+）
 - **0.3.10** 移动端流式功耗：characterData 轻量路径 + 交互状态事件驱动 + 自写过滤（见 docs/perf-0.3.10.md）
 - **0.3.9** README 安装源改为 Dalcui、更新真机效果截图（纯文档 / 资源）
 - **0.3.8** 修 passive 回合被插件强行展开工具组：撤退只撤 chip/一级行，组折叠态交还宿主

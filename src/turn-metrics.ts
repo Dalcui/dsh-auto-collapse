@@ -73,6 +73,24 @@ const publishedKeysBySession = new Map<string, string[]>()
  * 全表线性扫描降为 O(该会话 turn 数)。与 metricsByTurn 同步维护。 */
 const lastSegBySession = new Map<string, Map<number, number>>()
 
+/** 指标发布订阅：DOM 轻量层（原生行注入 / 实时摘要行）在指标变化后调度刷新。 */
+const metricsListeners = new Set<() => void>()
+
+export function subscribeTurnMetrics(listener: () => void): () => void {
+  metricsListeners.add(listener)
+  return () => { metricsListeners.delete(listener) }
+}
+
+function notifyTurnMetrics(): void {
+  for (const listener of [...metricsListeners]) {
+    try {
+      listener()
+    } catch (error) {
+      console.error('[dsh-auto-collapse] turn metrics listener failed (continuing)', error)
+    }
+  }
+}
+
 function removePublishedKey(sessionId: string, key: string): void {
   const keys = publishedKeysBySession.get(sessionId)
   if (keys === undefined) return
@@ -113,12 +131,16 @@ export function publishTurnMetrics(sessionId: string, turn: number, segOrdinal: 
     metricsByTurn.delete(key)
     removePublishedKey(sessionId, key)
     syncLastSegIndex(sessionId, turn, segOrdinal, true)
+    notifyTurnMetrics()
     return
   }
   const isNew = !metricsByTurn.has(key)
   metricsByTurn.set(key, metrics)
   syncLastSegIndex(sessionId, turn, segOrdinal, false)
-  if (!isNew) return // 覆盖已有 key：插入序不变，无需裁剪
+  if (!isNew) {
+    notifyTurnMetrics()
+    return // 覆盖已有 key：插入序不变，无需裁剪
+  }
   let keys = publishedKeysBySession.get(sessionId)
   if (keys === undefined) {
     keys = []
@@ -145,6 +167,7 @@ export function publishTurnMetrics(sessionId: string, turn: number, segOrdinal: 
       if (Number.isFinite(t) && Number.isFinite(s)) syncLastSegIndex(sessionId, t, s, true)
     }
   }
+  notifyTurnMetrics()
 }
 
 /** 读取某会话某回合某段指标；未知返回 undefined。 */
@@ -1265,21 +1288,14 @@ export function TurnMetricsNodeView(props: any): any {
     () => cachedTurnMetrics(sessionId, turn, segOrdinal, order as any, nodes as any, turnTimings as any, nodeKey),
     [turn, order, nodes, turnTimings, nodeKey],
   )
-  // 整回合作用域分组（TURN_SCOPE_SEG）：原生 turn-process 折叠指标行覆盖整回合
-  // （compact 模式）时折叠层读这一条——分组 = 折叠指标行所在位置，与段作用域
-  // 严格互斥、互不重复。与上一行的 useMemo 共享同一份批次缓存（无额外派生成本）。
-  // 只在「本回合存在可折叠的原生 turn-process 折叠指标行」时才派生/发布整回合
-  // 作用域条目：宿主每节点下发 owner.turnProcess = {spec, foldable, ...}，foldable
-  // 为真即该回合有原生行（其作用域 = 整回合）。没有原生行时折叠层永远按段作用域
-  // 取值，白算一份整回合聚合纯属浪费（常见路径占一半帧成本）。
-  // 旧版 DSH 无该 prop（undefined）→ 不派生；折叠层若因其它条件按整回合取值，
-  // 仍可从段条目按段序合并兜底（两侧同口径）。
-  const nativeRowFoldable = props.turnProcess?.foldable === true
+  // 整回合作用域分组（TURN_SCOPE_SEG）：原生 turn-process 行指标注入与运行中
+  // 实时摘要行都读这一条。与段作用域共享同一份批次缓存（无额外派生成本），
+  // 因此总是派生/发布（不再要求 props.turnProcess.foldable）。
   const turnScopeMetrics = useMemo(
-    () => (nativeRowFoldable
+    () => (turn !== undefined
       ? cachedTurnMetrics(sessionId, turn, TURN_SCOPE_SEG, order as any, nodes as any, turnTimings as any, nodeKey)
       : null),
-    [nativeRowFoldable, turn, order, nodes, turnTimings, nodeKey],
+    [turn, order, nodes, turnTimings, nodeKey],
   )
   // 整回合作用域 DOM 属性的唯一落点（每个回合恰一个 host：答案步）。回合被中断、
   // 无答案步时不写该属性——折叠层仍有模块级 Map 主路径可读。

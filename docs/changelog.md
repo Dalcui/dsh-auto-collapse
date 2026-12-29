@@ -5,6 +5,73 @@
 
 ---
 
+### 0.4.1 — 2026-12-29 · 组默认展开仅限运行中回合，轮次结束后自动收起
+
+- **用户要求**：默认展开最后一组在轮次结束后也要和原生保持一致，结束后自动收起。
+- **修法（`src/fold.ts` `syncGroups` / `isTurnEnded`）**：可驱动组驱动时判断所属回合是否
+  已结束（存在原生 `button[data-turn-process="N"]`）。仅对仍未结束的回合展开最后一组；
+  已结束回合（即使原生行被用户展开）所有组目标收起；保留用户手势接管组不被收回、
+  passive 回合跳过、隐藏/非折叠模式/无 `data-chat-turn` 组排除。
+- **独立审查后收紧**：
+  - `src/client.ts`：`configForms` 晚到改用稳定 `LateScope` facade（动态读快照、转发
+    set/unset、解析与 dispose 通知订阅者）；修复晚到 scope 被固化、卡片不可用。
+  - `src/fold.ts`：原生行按钮/指标 host/清理只认本 flow 归属，避免嵌套子流按钮或指标
+    串入；`toggleAllNative` 仅统计非 disabled 行；MutationObserver 补齐
+    `data-chat-running` / `data-holding` / `disabled` / `data-chat-turn` 属性观察。
+  - `src/settings.ts`：`summaryFields` 为空/纯空白时回退默认字段串（不再意外落入全部字段）。
+  - 测试消除真空断言：隐藏组/passive 组初始展开、disabled 行保持关闭、question-reply
+    置于首个工作项之前、补嵌套流隔离与空 summaryFields 用例。
+- **验收**：
+  - `test/fold-core-04.test.mjs` 场景 2/2b/2c 更新：运行中最后一组展开 → 出现原生行按钮后
+    自动收起；已结束回合初始展开的组被收起；用户接管的组保持展开；passive/隐藏/非折叠/
+    无 `data-chat-turn`/嵌套子流隔离；空 summaryFields 回退默认；disabled 行不被点击。
+  - `test/settings-card.test.mjs` S5：configForms 晚到经稳定 facade 生效并通知订阅、cleanup 复位。
+  - 变异实测 13 组全杀：M1 组徽标 5 FAIL、M2 组驱动 5 FAIL、M3 指标 host 选择器 6 FAIL、
+    M4 旧 command chip/隐藏 2 FAIL、M5 设置卡槽位 2 FAIL、M6 去 `.volatile()` 1 FAIL、
+    M7 无 turn 归属组 2 FAIL、M8 `isTurnEnded` 恒 false 5 FAIL、M9 晚到 configForms 不接管
+    3 FAIL、M10 嵌套流归属恒真 1 FAIL、M11 空 summaryFields 不回落 1 FAIL、
+    M12 disabled 行未跳过 1 FAIL、M13 原生行按钮全树查询 1 FAIL。
+  - 真机 3080（DSH 0.4.0-rc.1）验证：已结束会话展开原生回合行后所有官方组
+    `aria-expanded=false`，与原生默认一致。
+
+### 0.4.0 — 2026-12-29 · 适配 DSH 0.4：删除旧折叠引擎与状态词，只保留轻量增强
+
+- **主题 / 破坏性变更**：DSH 0.4 原生提供整回合折叠、工具组（`data-step-process`）、
+  Work details 模式、原生 RunningStatus 与跳转行、`client-hmr`/`client-modules` 实时
+  模块图同步；插件只面向 0.4+ 精简，不再支持 0.1.x~0.2.x。
+- **删除**：
+  - 状态提示词替换（0.4 的 `RunningStatus` 已移出 turn-process；旧逻辑既改不到可见文案，
+    又会在非空配置下把 turn-process 的「已完成/已停止/失败」a11y 公告改写）；
+  - 自建一级「已处理」行、二级 chip、块折叠、思考合并、正文隐藏、动画、localStorage 持久化；
+  - `keepLastRows`、`keepLastBodySteps`、`codeDescription` 字段/UI；
+  - 旧版多代设置契约、roster 探针与 1.5s 轮询整页重载看门狗、远程配置兜底；
+  - host 侧 3.18.1 volatile 自造 ref 协议（0.4 自带 schemastery 3.21 原生 `.volatile()`）。
+- **保留并适配**：
+  - 原生行指标注入（`syncNativeDisclosures`：整回合 Map/DOM 指标 → `.dshcf-native-metrics`，
+    剔除原生已显示的 `duration`，含 contextDelta 计算、原生 tool-calls 回退）；
+  - 组标题工具数徽标（`syncGroupToolCounts`，`run_code` 子工具计数口径不变）；
+  - 官方组驱动（默认展开最后一组、其余收起；用户手势接管、passive 跳过、beforematch）；
+  - 运行中实时摘要行（按 `data-chat-turn` 归属开放回合，`data-holding` 不算在跑）；
+  - `Ctrl/Cmd+Shift+E` 与原生行 `Shift+点击` 展开/收起全部原生回合行；
+  - 设置卡迁移到 0.4 `plugins.bundle.config`（key `dsh-auto-collapse`，仅 `summaryFields`）。
+- **回合外节点修复**：0.4 `command` 等顶层节点可无 `data-chat-turn`（如 dsh-btw commandview）；
+  所有归属/驱动/实时行只认显式 `data-chat-turn`，并忽略 `question-reply` 等工作项。
+  （0.3.10 实测展开回合会生成「运行了命令 Command ×16」假 chip 并隐藏 16 个 command 节点。）
+- **验收**：
+  - `node build.mjs` 四守卫通过；`npx tsc --noEmit` 零错误；`node test/run-all.mjs`
+    **6 个测试文件全绿**（fold-core-04 / host-config / settings-card / metrics-unit /
+    turn-metrics-injector / shadow-inject）。
+  - 变异实测（改 `lib/client.js` / `lib/index.js` 后跑对应测试并还原）：
+    M1 禁用组徽标同步 ⇒ fold-core 5 FAIL；M2 禁用组驱动 ⇒ 3 FAIL；
+    M3 回退指标 host 选择器 ⇒ 6 FAIL；M4 重引入旧 command chip/隐藏 ⇒ 2 FAIL；
+    M5 设置卡槽位回退 `plugins.item` ⇒ 2 FAIL；M6 去掉 Config.volatile() ⇒ host-config 1 FAIL；
+    M7 组驱动接受无 `data-chat-turn` 组 ⇒ 2 FAIL。
+  - 真机（3080，DSH 0.4.0-rc.1 真实会话，部署新 bundle 后刷新）：`data-dshcf-state=active`、
+    0 chip / 0 processed；2 条原生行指标 `7 次模型 · 423.7K 输入 · 83% · 11.2K 输出 · +70.9K`
+    与 `1 次模型 · 71.8K 输入 · 99% · 207 输出 · +952`；4 个组徽标合计 12 与原生工具数一致；
+    展开回合 1/2 后无假 chip、19 个 command 节点无 `style.display` 隐藏、turn-process 公告
+    仍为「已完成」；已安装插件详情「设置」标签显示新的单字段表单（替代原「内置」分组卡片）。
+
 ### 0.3.10 — 2026-11-17 · 移动端流式功耗：characterData 轻量路径 + 交互状态事件驱动 + 自写过滤
 
 - **用户报告**：移动端 390×844@DPR3 访问「进行中」会话，放一会儿就明显发热，桌面无感。

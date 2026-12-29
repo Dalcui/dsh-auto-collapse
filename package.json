@@ -1,7 +1,7 @@
 {
   "name": "dsh-auto-collapse",
-  "version": "0.3.10",
-  "description": "DeepSeek Harness Web 客户端插件：把会话里的工具卡片与 Think 推理块折叠成一行，折叠态实时显示当前正在进行的工作（工具名 + 正在执行的命令/参数、或思考内容），运行中带流光动画；点击展开/收起。让界面只保留模型说的话。",
+  "version": "0.4.1",
+  "description": "DeepSeek Harness Web 客户端插件（DSH 0.4+）：在原生折叠之上补充回合指标注入（原生行/运行中实时摘要）、工具组工具数徽标与默认展开最后一组。",
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
